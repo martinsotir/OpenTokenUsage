@@ -4,7 +4,7 @@
 
 ## Overview
 
-- **Auth:** OpenCode 2 keeps the key in the `credential` table (`integration_id = 'opencode-go'`) of each `~/.local/share/opencode/opencode*.db`, once its `20260805200742_import_legacy_credentials` migration has run; until then (OpenCode 1) it's the `opencode-go` entry `key` in `~/.local/share/opencode/auth.json`. OpenCode 2 never deletes `auth.json`, so once a database holds the logins the file is ignored and a logout there stays a logout.
+- **Auth:** OpenCode 2 keeps the login in the `credential` table of each `~/.local/share/opencode/opencode*.db`, once its `20260805200742_import_legacy_credentials` migration has run; until then (OpenCode 1) it's the `opencode-go` entry `key` in `~/.local/share/opencode/auth.json`. OpenCode >= 2.4 stores it as `integration_id = 'opencode'` with an OAuth `access` token, older stores and API-key logins as `integration_id = 'opencode-go'` with a `key`; both are read. OpenCode 2 never deletes `auth.json`, so once a database holds the logins the file is ignored and a logout there stays a logout.
 - **Endpoint:** `GET https://opencode.ai/zen/go/v1/usage` with `Authorization: Bearer <key>`
 - **Provider ID:** `opencode-go`
 - **Usage scope:** account-wide (same numbers as the OpenCode dashboard, all devices)

@@ -121,6 +121,28 @@ describe("opencode-go plugin", () => {
     expect(plugin.accountKey(ctx)).toBe("db-key");
   });
 
+  // OpenCode >= 2.4 signs in as integration_id = "opencode" with an OAuth access token instead of
+  // "opencode-go" with a key: the credential query has to read both, or the login is invisible.
+  it("reads the OAuth login OpenCode 2.4 stores under integration_id opencode", async () => {
+    const ctx = makeCtx();
+    setDatabases(ctx, { [DB_PATH]: { imported: true, goKey: "oauth-access" } });
+    setResponse(ctx, 200, USAGE_BODY);
+
+    const plugin = await loadPlugin();
+    plugin.probe(ctx);
+
+    const credentialSql = ctx.host.sqlite.query.mock.calls.find(([, sql]) =>
+      sql.includes("FROM credential"),
+    )[1];
+    expect(credentialSql).toContain(
+      "COALESCE(json_extract(value, '$.key'), json_extract(value, '$.access'))",
+    );
+    expect(credentialSql).toContain("integration_id IN ('opencode-go', 'opencode')");
+    expect(ctx.host.http.request.mock.calls[0][0].headers.Authorization).toBe(
+      "Bearer oauth-access",
+    );
+  });
+
   it("doesn't revive a Go logout in OpenCode 2 from the imported auth.json", async () => {
     const ctx = makeCtx();
     setAuth(ctx, "old-key");

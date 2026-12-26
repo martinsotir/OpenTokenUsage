@@ -7,9 +7,11 @@
   // too but keeps using auth.json (upstream #1323, #1365).
   const CREDENTIALS_IMPORTED_SQL =
     "SELECT 1 AS imported FROM migration WHERE id = '20260805200742_import_legacy_credentials' LIMIT 1";
+  // OpenCode 2 stores the login as integration_id = "opencode-go" with a `key`; OpenCode >= 2.4
+  // signs in as integration_id = "opencode" with an OAuth `access` token instead. Accept both.
   const GO_KEY_SQL =
-    "SELECT json_extract(value, '$.key') AS key FROM credential " +
-    "WHERE integration_id = 'opencode-go' AND (active IS NULL OR active = 1) " +
+    "SELECT COALESCE(json_extract(value, '$.key'), json_extract(value, '$.access')) AS key FROM credential " +
+    "WHERE integration_id IN ('opencode-go', 'opencode') AND (active IS NULL OR active = 1) " +
     "ORDER BY active DESC, time_updated DESC, id DESC LIMIT 1";
   // Official Go usage endpoint: account-wide percents, same numbers as the OpenCode dashboard.
   const USAGE_URL = "https://opencode.ai/zen/go/v1/usage";
