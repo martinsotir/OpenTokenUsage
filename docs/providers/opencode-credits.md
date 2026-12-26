@@ -27,18 +27,16 @@ Money is reported in microcents: millionths of a cent, so dollars = microcents /
 | Line | Response field | Period |
 |---|---|---|
 | Balance | `availableMicroCents` (else `balanceMicroCents`) | — |
-| Usable | `min(budget remainder, balance)`, as money and % of the policy | — |
-| Budget | policy `limitDollars` / `limitDollars - usable` | `period` (`day`/`week`/`month`/`year`) |
-| Left | `limitDollars - spentDollars` | — |
+| Used | policy `spentDollars` | — |
+| Left | `min(budget remainder, balance)` and its % of the month's total | — |
+| Budget | `spentDollars` / `min(limitDollars, spentDollars + balance)` | `period` (`day`/`week`/`month`/`year`) |
 
-**Usable is the number that matters:** the policy's remainder is money only as long as the prepaid
-balance covers it. `min(budget remainder, balance)` is what can really still be spent — 40 % of a
-$50 policy with $45 left on it but a $20 balance. Balance and Usable turn red at zero.
-
-The budget line reports the complement (`limit - usable`, i.e. spent plus whatever the balance
-would never cover) on purpose: the app's `displayMode: "left"` and the taskbar strip — which reads
-the `primaryOrder` progress line — then show the usable share of the policy instead of the paper
-remainder. Alert thresholds still use raw consumed usage (`spentDollars` is on the Left line).
+**The policy limit is virtual until it is prepaid:** the gap between `limitDollars` and the prepaid
+balance is money nobody loaded, not past consumption. So the month's real total is
+`min(limitDollars, spentDollars + balance)` — what can actually be spent — and Used stays the true
+spend. Left is what remains of that total, `min(budget remainder, balance)`, with its share: 60 %
+of a $50 month with $20 spent and a $30 balance. The taskbar strip, which reads the
+`primaryOrder` progress line, shows that same share. Balance and Left turn red at zero.
 
 The workspace-wide policy (`coverage: "all"`) is the one that caps the whole workspace; a policy
 that only covers some models or vendors is read as a plain budget when there is no workspace-wide

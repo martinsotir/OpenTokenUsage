@@ -202,41 +202,35 @@
     }
 
     const balanceDollars = left / MICROCENTS;
-    const budgetLeft = limit - spent;
-    // What can really still be spent: the policy's remainder capped by the money behind it. The
-    // budget line reports the complement, so a "left" display (and the taskbar strip) shows the
-    // usable share of the policy instead of the paper remainder the balance would never cover.
-    const usable = Math.max(0, Math.min(budgetLeft, balanceDollars));
-    const percent = limit > 0 ? Math.round((usable / limit) * 100) : 0;
+    // What can really be spent this month. The policy's limit is virtual until it is prepaid: the
+    // gap to the balance is money nobody loaded, not past consumption. So the month's real total
+    // is the policy's cap cut down to what the balance covers, and Used stays the true spend.
+    const total = Math.max(spent, Math.min(limit, spent + balanceDollars));
+    const usable = Math.max(0, total - spent);
+    const percent = total > 0 ? Math.round((usable / total) * 100) : 0;
 
+    lines.push(ctx.line.text({ label: "Used", value: money(spent) }));
     lines.push(
       ctx.line.text({
-        label: "Usable",
+        label: "Left",
         value: money(usable) + " \u00b7 " + percent + "%",
         color: usable <= 0 ? "#ef4444" : undefined,
       }),
     );
 
-    if (limit > 0) {
+    if (total > 0) {
       const resetsAt = typeof rule.resetsAt === "string" ? ctx.util.toIso(rule.resetsAt) : null;
       lines.push(
         ctx.line.progress({
           label: "Budget",
-          used: limit - usable,
-          limit: limit,
+          used: spent,
+          limit: total,
           format: { kind: "dollars" },
           resetsAt: resetsAt,
           periodDurationMs: PERIODS[rule.period],
         }),
       );
     }
-    lines.push(
-      ctx.line.text({
-        label: "Left",
-        value: money(budgetLeft),
-        color: budgetLeft <= 0 ? "#ef4444" : undefined,
-      }),
-    );
     return { lines: lines };
   }
 

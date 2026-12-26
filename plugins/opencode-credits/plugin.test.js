@@ -58,9 +58,9 @@ function setConsole(ctx, billing, budgets) {
 const BILLING_BODY = {
   billingMode: "prepaid",
   mode: "pay-as-you-go",
-  balanceMicroCents: "300000000",
+  balanceMicroCents: "3000000000",
   creditLimitMicroCents: null,
-  availableMicroCents: "300000000",
+  availableMicroCents: "3000000000",
   canPurchaseCredits: true,
   canEnableAutoRecharge: true,
 };
@@ -74,7 +74,7 @@ const BUDGETS_BODY = [
     period: "month",
     scope: "combined",
     per: "set",
-    spentDollars: 25,
+    spentDollars: 20,
     modelCount: 0,
     coverage: "all",
     models: [],
@@ -85,20 +85,20 @@ const BUDGETS_BODY = [
   },
 ];
 
-// $3.00 of balance against a $100.00 policy with $25.00 spent: the policy remainder ($75.00) is
-// capped by the balance, so $3.00 is usable and the budget line reports the $97.00 complement.
-const BALANCE_LINE = { type: "text", label: "Balance", value: "$3.00" };
-const USABLE_LINE = { type: "text", label: "Usable", value: "$3.00 \u00b7 3%" };
+// A $100 policy with $20 spent and a $30 balance: the limit is virtual until it is prepaid, so the
+// month's real total is min(100, 20 + 30) = $50 and $30 of it is left (60 %).
+const BALANCE_LINE = { type: "text", label: "Balance", value: "$30.00" };
+const USED_LINE = { type: "text", label: "Used", value: "$20.00" };
+const LEFT_LINE = { type: "text", label: "Left", value: "$30.00 \u00b7 60%" };
 const BUDGET_LINE = {
   type: "progress",
   label: "Budget",
-  used: 97,
-  limit: 100,
+  used: 20,
+  limit: 50,
   format: { kind: "dollars" },
   resetsAt: "2030-01-01T00:00:00.000Z",
   periodDurationMs: 30 * DAY_MS,
 };
-const LEFT_LINE = { type: "text", label: "Left", value: "$75.00" };
 
 describe("opencode-credits plugin", () => {
   beforeEach(() => {
@@ -124,9 +124,9 @@ describe("opencode-credits plugin", () => {
     ]);
     expect(manifest.lines).toEqual([
       { type: "text", label: "Balance", scope: "overview" },
-      { type: "text", label: "Usable", scope: "overview" },
-      { type: "progress", label: "Budget", scope: "overview", primaryOrder: 1 },
+      { type: "text", label: "Used", scope: "overview" },
       { type: "text", label: "Left", scope: "overview" },
+      { type: "progress", label: "Budget", scope: "overview", primaryOrder: 1 },
     ]);
   });
 
@@ -171,7 +171,7 @@ describe("opencode-credits plugin", () => {
     expect(plugin.accountKey(ctx)).toBe("oauth-access");
 
     expect(result).toEqual({
-      lines: [BALANCE_LINE, USABLE_LINE, BUDGET_LINE, LEFT_LINE],
+      lines: [BALANCE_LINE, USED_LINE, LEFT_LINE, BUDGET_LINE],
     });
   });
 
@@ -232,9 +232,10 @@ describe("opencode-credits plugin", () => {
     const lines = plugin.probe(ctx).lines;
 
     expect(lines[0]).toEqual({ type: "text", label: "Balance", value: "$1.25" });
-    // The policy remainder ($75.00) is capped by that $1.25 balance.
-    expect(lines[1]).toEqual({ type: "text", label: "Usable", value: "$1.25 \u00b7 1%" });
-    expect(lines[2]).toMatchObject({ label: "Budget", used: 98.75, limit: 100 });
+    // The month's real total is the $20 spent plus that $1.25 balance.
+    expect(lines[1]).toEqual({ type: "text", label: "Used", value: "$20.00" });
+    expect(lines[2]).toEqual({ type: "text", label: "Left", value: "$1.25 \u00b7 6%" });
+    expect(lines[3]).toMatchObject({ label: "Budget", used: 20, limit: 21.25 });
   });
 
   it("falls back to the plain balance when availability is not reported", async () => {
@@ -250,7 +251,7 @@ describe("opencode-credits plugin", () => {
     });
   });
 
-  it("marks an empty balance and nothing usable red", async () => {
+  it("marks an empty balance and nothing left red", async () => {
     const ctx = makeCtx();
     setAuth(ctx);
     setConsole(ctx, { balanceMicroCents: "0", availableMicroCents: "0" }, BUDGETS_BODY);
@@ -264,14 +265,14 @@ describe("opencode-credits plugin", () => {
       value: "$0.00",
       color: "#ef4444",
     });
-    expect(lines[1]).toEqual({
+    // Without balance behind it, the month is only what was already spent.
+    expect(lines[2]).toEqual({
       type: "text",
-      label: "Usable",
+      label: "Left",
       value: "$0.00 \u00b7 0%",
       color: "#ef4444",
     });
-    // A fully unreachable policy reads as fully consumed in every display mode.
-    expect(lines[2]).toMatchObject({ label: "Budget", used: 100, limit: 100 });
+    expect(lines[3]).toMatchObject({ label: "Budget", used: 20, limit: 20 });
   });
 
   it("shows a dash for the budget when the workspace has no spend policy", async () => {
@@ -295,16 +296,17 @@ describe("opencode-credits plugin", () => {
     const plugin = await loadPlugin();
     const lines = plugin.probe(ctx).lines;
 
-    expect(lines[1]).toEqual({ type: "text", label: "Usable", value: "$3.00 \u00b7 30%" });
-    expect(lines[2]).toMatchObject({
+    // A $30 balance covers this $10 policy whole: the total is the policy, not the balance.
+    expect(lines[2]).toEqual({ type: "text", label: "Left", value: "$8.00 \u00b7 80%" });
+    expect(lines[3]).toMatchObject({
       label: "Budget",
-      used: 7,
+      used: 2,
       limit: 10,
       periodDurationMs: 7 * DAY_MS,
     });
   });
 
-  it("marks a spent budget red and keeps dollars as numbers", async () => {
+  it("reads a budget spent past its limit as nothing left", async () => {
     const ctx = makeCtx();
     setAuth(ctx);
     setConsole(ctx, BILLING_BODY, [
@@ -316,19 +318,19 @@ describe("opencode-credits plugin", () => {
 
     expect(lines).toEqual([
       BALANCE_LINE,
-      { type: "text", label: "Usable", value: "$0.00 \u00b7 0%", color: "#ef4444" },
+      { type: "text", label: "Used", value: "$6.00" },
+      { type: "text", label: "Left", value: "$0.00 \u00b7 0%", color: "#ef4444" },
       {
         type: "progress",
         label: "Budget",
-        used: 5,
-        limit: 5,
+        used: 6,
+        limit: 6,
         format: { kind: "dollars" },
       },
-      { type: "text", label: "Left", value: "-$1.00", color: "#ef4444" },
     ]);
   });
 
-  it("drops the budget bar when the budget has no limit", async () => {
+  it("drops the budget bar when nothing is spendable at all", async () => {
     const ctx = makeCtx();
     setAuth(ctx);
     setConsole(ctx, BILLING_BODY, [
@@ -338,8 +340,8 @@ describe("opencode-credits plugin", () => {
     const plugin = await loadPlugin();
     expect(plugin.probe(ctx).lines).toEqual([
       BALANCE_LINE,
-      { type: "text", label: "Usable", value: "$0.00 \u00b7 0%", color: "#ef4444" },
-      { type: "text", label: "Left", value: "$0.00", color: "#ef4444" },
+      { type: "text", label: "Used", value: "$0.00" },
+      { type: "text", label: "Left", value: "$0.00 \u00b7 0%", color: "#ef4444" },
     ]);
   });
 

@@ -31,7 +31,12 @@
     },
     {
       "type": "text",
-      "label": "Usable",
+      "label": "Used",
+      "scope": "overview"
+    },
+    {
+      "type": "text",
+      "label": "Left",
       "scope": "overview"
     },
     {
@@ -39,11 +44,6 @@
       "label": "Budget",
       "scope": "overview",
       "primaryOrder": 1
-    },
-    {
-      "type": "text",
-      "label": "Left",
-      "scope": "overview"
     }
   ]
 }
