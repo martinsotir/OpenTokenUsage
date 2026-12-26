@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "opencode-credits",
+  "name": "OpenCode Credits",
+  "version": "0.0.1",
+  "entry": "plugin.js",
+  "icon": "icon.svg",
+  "brandColor": "#000000",
+  "links": [
+    {
+      "label": "Console",
+      "url": "https://opencode.ai/console"
+    },
+    {
+      "label": "Docs",
+      "url": "https://opencode.ai/docs/console/"
+    }
+  ],
+  "wsl": {
+    "login": [
+      "~/.local/share/opencode/auth.json",
+      "~/.local/share/opencode/opencode.db",
+      "~/.local/share/opencode/opencode-next.db"
+    ]
+  },
+  "lines": [
+    {
+      "type": "progress",
+      "label": "Credits",
+      "scope": "overview",
+      "primaryOrder": 1
+    },
+    {
+      "type": "text",
+      "label": "Left",
+      "scope": "overview"
+    }
+  ]
+}

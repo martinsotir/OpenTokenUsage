@@ -165,6 +165,7 @@ Smart polls reuse successful local token-history scans for up to 15 minutes; man
 - [**MiniMax**](docs/providers/minimax.md) / coding plan session
 - [**Muse Code**](docs/providers/muse.md) / session, weekly (turn it on in Settings)
 - [**Ollama**](docs/providers/ollama.md) / installed and loaded models (local server)
+- [**OpenCode Credits**](docs/providers/opencode-credits.md) / workspace credits left and spent (Console budget)
 - [**OpenCode Go**](docs/providers/opencode-go.md) / 5h, weekly, monthly usage limits
 - [**OpenRouter**](docs/providers/openrouter.md) / credits, API key spending cap, daily and monthly spend
 - [**Qwen Code**](docs/providers/qwen-code.md) / requests today and this month (local ledger)

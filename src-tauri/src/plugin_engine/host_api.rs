@@ -446,6 +446,11 @@ fn redact_body(body: &str) -> String {
         "workspace_id",
         "guardrail_id",
         "budget_id",
+        // OpenCode Console spend policies (opencode-credits): policy and rule ids.
+        "policyID",
+        "policy_id",
+        "ruleID",
+        "rule_id",
         "user_email",
         // Codebuff and Kilo billing answers (customer, subscription and client ids).
         "stripeCustomerId",
@@ -4608,6 +4613,25 @@ mod tests {
         // Antigravity names its models in `label`.
         let models = r#"{"models":[{"label":"Gemini 3.1 Pro (High)","remainingFraction":0.5}]}"#;
         assert!(redact_body(models).contains("Gemini 3.1 Pro (High)"));
+    }
+
+    #[test]
+    fn redact_body_redacts_opencode_console_budget_ids() {
+        // [opencode-credits] GET /api/policies/current-budgets: the policy and rule ids are
+        // account-scoped identifiers, while the money and reset fields the plugin reads stay
+        // readable in logs.
+        let body = r#"{"policyID":"policy_example_1","ruleID":"rule_example_1","limitDollars":100,"period":"month","scope":"combined","per":"set","spentDollars":25,"coverage":"all","resetsAt":"2030-01-01T00:00:00.000Z"}"#;
+        let redacted = redact_body(body);
+        for secret in ["policy_example_1", "rule_example_1"] {
+            assert!(!redacted.contains(secret), "{secret} leaked: {redacted}");
+        }
+        for kept in [
+            r#""limitDollars":100"#,
+            r#""spentDollars":25"#,
+            r#""resetsAt":"2030-01-01T00:00:00.000Z""#,
+        ] {
+            assert!(redacted.contains(kept), "{kept} dropped: {redacted}");
+        }
     }
 
     #[test]
