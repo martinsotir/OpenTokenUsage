@@ -201,12 +201,28 @@
       throw PARSE_FAILED;
     }
 
+    const balanceDollars = left / MICROCENTS;
+    const budgetLeft = limit - spent;
+    // What can really still be spent: the policy's remainder capped by the money behind it. The
+    // budget line reports the complement, so a "left" display (and the taskbar strip) shows the
+    // usable share of the policy instead of the paper remainder the balance would never cover.
+    const usable = Math.max(0, Math.min(budgetLeft, balanceDollars));
+    const percent = limit > 0 ? Math.round((usable / limit) * 100) : 0;
+
+    lines.push(
+      ctx.line.text({
+        label: "Usable",
+        value: money(usable) + " \u00b7 " + percent + "%",
+        color: usable <= 0 ? "#ef4444" : undefined,
+      }),
+    );
+
     if (limit > 0) {
       const resetsAt = typeof rule.resetsAt === "string" ? ctx.util.toIso(rule.resetsAt) : null;
       lines.push(
         ctx.line.progress({
           label: "Budget",
-          used: spent,
+          used: limit - usable,
           limit: limit,
           format: { kind: "dollars" },
           resetsAt: resetsAt,
@@ -217,8 +233,8 @@
     lines.push(
       ctx.line.text({
         label: "Left",
-        value: money(limit - spent),
-        color: limit - spent <= 0 ? "#ef4444" : undefined,
+        value: money(budgetLeft),
+        color: budgetLeft <= 0 ? "#ef4444" : undefined,
       }),
     );
     return { lines: lines };

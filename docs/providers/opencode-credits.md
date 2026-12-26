@@ -27,12 +27,22 @@ Money is reported in microcents: millionths of a cent, so dollars = microcents /
 | Line | Response field | Period |
 |---|---|---|
 | Balance | `availableMicroCents` (else `balanceMicroCents`) | — |
-| Budget | `limitDollars` / `spentDollars` of the workspace-wide policy | `period` (`day`/`week`/`month`/`year`) |
+| Usable | `min(budget remainder, balance)`, as money and % of the policy | — |
+| Budget | policy `limitDollars` / `limitDollars - usable` | `period` (`day`/`week`/`month`/`year`) |
 | Left | `limitDollars - spentDollars` | — |
 
-Balance and Left turn red at zero. The workspace-wide policy (`coverage: "all"`) is the one that
-caps the whole workspace; a policy that only covers some models or vendors is read as a plain
-budget when there is no workspace-wide one. With no policy at all the card shows `—` for Left.
+**Usable is the number that matters:** the policy's remainder is money only as long as the prepaid
+balance covers it. `min(budget remainder, balance)` is what can really still be spent — 40 % of a
+$50 policy with $45 left on it but a $20 balance. Balance and Usable turn red at zero.
+
+The budget line reports the complement (`limit - usable`, i.e. spent plus whatever the balance
+would never cover) on purpose: the app's `displayMode: "left"` and the taskbar strip — which reads
+the `primaryOrder` progress line — then show the usable share of the policy instead of the paper
+remainder. Alert thresholds still use raw consumed usage (`spentDollars` is on the Left line).
+
+The workspace-wide policy (`coverage: "all"`) is the one that caps the whole workspace; a policy
+that only covers some models or vendors is read as a plain budget when there is no workspace-wide
+one. With no policy at all the card shows `—` for Left and no budget bar.
 
 The Go `Extra usage` top-up has no public endpoint and is not read.
 

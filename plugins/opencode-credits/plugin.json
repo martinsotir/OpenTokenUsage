@@ -30,6 +30,11 @@
       "scope": "overview"
     },
     {
+      "type": "text",
+      "label": "Usable",
+      "scope": "overview"
+    },
+    {
       "type": "progress",
       "label": "Budget",
       "scope": "overview",
