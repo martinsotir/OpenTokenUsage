@@ -25,8 +25,13 @@
   },
   "lines": [
     {
+      "type": "text",
+      "label": "Balance",
+      "scope": "overview"
+    },
+    {
       "type": "progress",
-      "label": "Credits",
+      "label": "Budget",
       "scope": "overview",
       "primaryOrder": 1
     },

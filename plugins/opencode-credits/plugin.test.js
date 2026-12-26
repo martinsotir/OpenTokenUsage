@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeCtx } from "../test-helpers.js";
 
 const AUTH_PATH = "~/.local/share/opencode/auth.json";
+const BALANCE_URL = "https://opencode.ai/console/api/billing/status";
 const BUDGETS_URL = "https://opencode.ai/console/api/policies/current-budgets";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -45,6 +46,25 @@ function setResponse(ctx, status, body) {
   });
 }
 
+// Both Console endpoints, invented values: money is reported in microcents (1e-8 dollars).
+function setConsole(ctx, billing, budgets) {
+  ctx.host.http.request.mockImplementation((request) => ({
+    status: 200,
+    headers: {},
+    bodyText: JSON.stringify(request.url.includes("/billing/") ? billing : budgets),
+  }));
+}
+
+const BILLING_BODY = {
+  billingMode: "prepaid",
+  mode: "pay-as-you-go",
+  balanceMicroCents: "1250000000",
+  creditLimitMicroCents: null,
+  availableMicroCents: "1250000000",
+  canPurchaseCredits: true,
+  canEnableAutoRecharge: true,
+};
+
 // GET /console/api/policies/current-budgets as OpenCode's own UsageLimits reads it.
 const BUDGETS_BODY = [
   {
@@ -64,6 +84,8 @@ const BUDGETS_BODY = [
     resetsAt: "2030-01-01T00:00:00.000Z",
   },
 ];
+
+const BALANCE_LINE = { type: "text", label: "Balance", value: "$12.50" };
 
 describe("opencode-credits plugin", () => {
   beforeEach(() => {
@@ -88,7 +110,8 @@ describe("opencode-credits plugin", () => {
       { label: "Docs", url: "https://opencode.ai/docs/console/" },
     ]);
     expect(manifest.lines).toEqual([
-      { type: "progress", label: "Credits", scope: "overview", primaryOrder: 1 },
+      { type: "text", label: "Balance", scope: "overview" },
+      { type: "progress", label: "Budget", scope: "overview", primaryOrder: 1 },
       { type: "text", label: "Left", scope: "overview" },
     ]);
   });
@@ -103,7 +126,7 @@ describe("opencode-credits plugin", () => {
     expect(plugin.accountKey(ctx)).toBeNull();
   });
 
-  it("reads the Console budget with OpenCode 2.4's OAuth login", async () => {
+  it("reads the prepaid balance and the Console budget with OpenCode 2.4's OAuth login", async () => {
     const ctx = makeCtx();
     setDatabases(ctx, {
       [DB_PATH]: {
@@ -115,25 +138,30 @@ describe("opencode-credits plugin", () => {
         },
       },
     });
-    setResponse(ctx, 200, BUDGETS_BODY);
+    setConsole(ctx, BILLING_BODY, BUDGETS_BODY);
 
     const plugin = await loadPlugin();
     const result = plugin.probe(ctx);
 
-    const request = ctx.host.http.request.mock.calls[0][0];
-    expect(request.method).toBe("GET");
-    expect(request.url).toBe(BUDGETS_URL);
-    expect(request.headers).toMatchObject({
-      Authorization: "Bearer oauth-access",
-      "x-org-id": "wrk_example1",
-    });
+    expect(ctx.host.http.request.mock.calls.map(([request]) => request.url)).toEqual([
+      BALANCE_URL,
+      BUDGETS_URL,
+    ]);
+    for (const [request] of ctx.host.http.request.mock.calls) {
+      expect(request.method).toBe("GET");
+      expect(request.headers).toMatchObject({
+        Authorization: "Bearer oauth-access",
+        "x-org-id": "wrk_example1",
+      });
+    }
     expect(plugin.accountKey(ctx)).toBe("oauth-access");
 
     expect(result).toEqual({
       lines: [
+        BALANCE_LINE,
         {
           type: "progress",
-          label: "Credits",
+          label: "Budget",
           used: 25,
           limit: 100,
           format: { kind: "dollars" },
@@ -153,20 +181,21 @@ describe("opencode-credits plugin", () => {
         login: { key: "k", orgID: "wrk_1", server: "https://console.opencode.ai/" },
       },
     });
-    setResponse(ctx, 200, BUDGETS_BODY);
+    setConsole(ctx, BILLING_BODY, BUDGETS_BODY);
 
     const plugin = await loadPlugin();
     plugin.probe(ctx);
 
     // The old console host and an unknown host both end up on the documented Console URL.
-    expect(ctx.host.http.request.mock.calls[0][0].url).toBe(BUDGETS_URL);
+    expect(ctx.host.http.request.mock.calls[0][0].url).toBe(BALANCE_URL);
+    expect(ctx.host.http.request.mock.calls[1][0].url).toBe(BUDGETS_URL);
   });
 
   it("keeps reading auth.json while no database has taken the logins over", async () => {
     const ctx = makeCtx();
     setAuth(ctx, "  file-key  ");
     setDatabases(ctx, { [DB_PATH]: {} });
-    setResponse(ctx, 200, BUDGETS_BODY);
+    setConsole(ctx, BILLING_BODY, BUDGETS_BODY);
 
     const plugin = await loadPlugin();
     plugin.probe(ctx);
@@ -188,29 +217,73 @@ describe("opencode-credits plugin", () => {
     expect(ctx.host.http.request).not.toHaveBeenCalled();
   });
 
-  it("shows a dash when the workspace has no spend policy", async () => {
+  it("turns microcents into dollars and prefers the available amount", async () => {
     const ctx = makeCtx();
     setAuth(ctx);
-    setResponse(ctx, 200, []);
+    setConsole(
+      ctx,
+      { balanceMicroCents: "200000000", availableMicroCents: "125000000" },
+      BUDGETS_BODY,
+    );
+
+    const plugin = await loadPlugin();
+    expect(plugin.probe(ctx).lines[0]).toEqual({
+      type: "text",
+      label: "Balance",
+      value: "$1.25",
+    });
+  });
+
+  it("falls back to the plain balance when availability is not reported", async () => {
+    const ctx = makeCtx();
+    setAuth(ctx);
+    setConsole(ctx, { balanceMicroCents: "420000000" }, BUDGETS_BODY);
+
+    const plugin = await loadPlugin();
+    expect(plugin.probe(ctx).lines[0]).toEqual({
+      type: "text",
+      label: "Balance",
+      value: "$4.20",
+    });
+  });
+
+  it("marks an empty balance red", async () => {
+    const ctx = makeCtx();
+    setAuth(ctx);
+    setConsole(ctx, { balanceMicroCents: "0", availableMicroCents: "0" }, BUDGETS_BODY);
+
+    const plugin = await loadPlugin();
+    expect(plugin.probe(ctx).lines[0]).toEqual({
+      type: "text",
+      label: "Balance",
+      value: "$0.00",
+      color: "#ef4444",
+    });
+  });
+
+  it("shows a dash for the budget when the workspace has no spend policy", async () => {
+    const ctx = makeCtx();
+    setAuth(ctx);
+    setConsole(ctx, BILLING_BODY, []);
 
     const plugin = await loadPlugin();
     expect(plugin.probe(ctx)).toEqual({
-      lines: [{ type: "text", label: "Left", value: "\u2014" }],
+      lines: [BALANCE_LINE, { type: "text", label: "Left", value: "\u2014" }],
     });
   });
 
   it("reads a policy that only covers some models as a plain budget", async () => {
     const ctx = makeCtx();
     setAuth(ctx);
-    setResponse(ctx, 200, [
+    setConsole(ctx, BILLING_BODY, [
       { limitDollars: 10, spentDollars: 2, coverage: "models", period: "week" },
     ]);
 
     const plugin = await loadPlugin();
     const lines = plugin.probe(ctx).lines;
 
-    expect(lines[0]).toMatchObject({
-      label: "Credits",
+    expect(lines[1]).toMatchObject({
+      label: "Budget",
       used: 2,
       limit: 10,
       periodDurationMs: 7 * DAY_MS,
@@ -220,15 +293,18 @@ describe("opencode-credits plugin", () => {
   it("marks a spent budget red and keeps dollars as numbers", async () => {
     const ctx = makeCtx();
     setAuth(ctx);
-    setResponse(ctx, 200, [{ limitDollars: "5", spentDollars: 6, coverage: "all" }]);
+    setConsole(ctx, BILLING_BODY, [
+      { limitDollars: "5", spentDollars: 6, coverage: "all" },
+    ]);
 
     const plugin = await loadPlugin();
     const lines = plugin.probe(ctx).lines;
 
     expect(lines).toEqual([
+      BALANCE_LINE,
       {
         type: "progress",
-        label: "Credits",
+        label: "Budget",
         used: 6,
         limit: 5,
         format: { kind: "dollars" },
@@ -237,13 +313,16 @@ describe("opencode-credits plugin", () => {
     ]);
   });
 
-  it("shows only the balance when the budget has no limit", async () => {
+  it("drops the budget bar when the budget has no limit", async () => {
     const ctx = makeCtx();
     setAuth(ctx);
-    setResponse(ctx, 200, [{ limitDollars: 0, spentDollars: 0, coverage: "all" }]);
+    setConsole(ctx, BILLING_BODY, [
+      { limitDollars: 0, spentDollars: 0, coverage: "all" },
+    ]);
 
     const plugin = await loadPlugin();
     expect(plugin.probe(ctx).lines).toEqual([
+      BALANCE_LINE,
       { type: "text", label: "Left", value: "$0.00", color: "#ef4444" },
     ]);
   });
@@ -286,22 +365,41 @@ describe("opencode-credits plugin", () => {
     expect(() => plugin.probe(ctx)).toThrow("Request failed. Check your connection.");
   });
 
+  it("fails loud when the billing body is malformed", async () => {
+    const plugin = await loadPlugin();
+
+    const noAmount = makeCtx();
+    setAuth(noAmount);
+    setConsole(noAmount, { billingMode: "prepaid" }, BUDGETS_BODY);
+    expect(() => plugin.probe(noAmount)).toThrow("Could not parse usage data.");
+
+    const boolAmount = makeCtx();
+    setAuth(boolAmount);
+    setConsole(boolAmount, { balanceMicroCents: true }, BUDGETS_BODY);
+    expect(() => plugin.probe(boolAmount)).toThrow("Could not parse usage data.");
+
+    const notAnObject = makeCtx();
+    setAuth(notAnObject);
+    setResponse(notAnObject, 200, "[1,2]");
+    expect(() => plugin.probe(notAnObject)).toThrow("Could not parse usage data.");
+  });
+
   it("fails loud when the budgets body is malformed", async () => {
     const plugin = await loadPlugin();
 
     const notAList = makeCtx();
     setAuth(notAList);
-    setResponse(notAList, 200, { ok: true });
+    setConsole(notAList, BILLING_BODY, { ok: true });
     expect(() => plugin.probe(notAList)).toThrow("Could not parse usage data.");
 
     const noLimit = makeCtx();
     setAuth(noLimit);
-    setResponse(noLimit, 200, [{ spentDollars: 1 }]);
+    setConsole(noLimit, BILLING_BODY, [{ spentDollars: 1 }]);
     expect(() => plugin.probe(noLimit)).toThrow("Could not parse usage data.");
 
     const boolSpent = makeCtx();
     setAuth(boolSpent);
-    setResponse(boolSpent, 200, [{ limitDollars: 5, spentDollars: true }]);
+    setConsole(boolSpent, BILLING_BODY, [{ limitDollars: 5, spentDollars: true }]);
     expect(() => plugin.probe(boolSpent)).toThrow("Could not parse usage data.");
   });
 });

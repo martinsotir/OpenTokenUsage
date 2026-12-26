@@ -16,10 +16,14 @@
     "json_extract(value, '$.metadata.server') AS server FROM credential " +
     "WHERE integration_id IN ('opencode-go', 'opencode') AND (active IS NULL OR active = 1) " +
     "ORDER BY active DESC, time_updated DESC, id DESC LIMIT 1";
-  // The only public "credits left" number outside OpenCode Go: the Console's spend policies.
-  // OpenCode's own UsageLimits calls the same endpoint; limit - spent is the balance.
+  // The credits left outside an OpenCode Go subscription come from two Console endpoints:
+  // the prepaid balance (billing) and the spend policy that caps it (budgets). OpenCode's own
+  // UsageLimits reads the second one.
   const CONSOLE_URL = "https://opencode.ai/console";
+  const BALANCE_PATH = "/api/billing/status";
   const BUDGETS_PATH = "/api/policies/current-budgets";
+  // The Console reports money in microcents: millionths of a cent, eight decimals under a dollar.
+  const MICROCENTS = 100000000;
   const NOT_DETECTED = "OpenCode not detected. Log in with OpenCode first.";
   const PARSE_FAILED = "Could not parse usage data.";
   const DAY_MS = 24 * 60 * 60 * 1000;
@@ -118,6 +122,32 @@
     return raw.replace(/^https:\/\/console\.opencode\.ai(?=\/|$)/i, CONSOLE_URL);
   }
 
+  function getJson(ctx, login, path) {
+    let result;
+    try {
+      const headers = { Authorization: "Bearer " + login.key, Accept: "application/json" };
+      if (login.orgID) headers["x-org-id"] = login.orgID;
+      result = ctx.util.requestJson({
+        method: "GET",
+        url: consoleBase(login.server) + path,
+        headers: headers,
+        timeoutMs: 15000,
+      });
+    } catch (e) {
+      ctx.host.log.error(path + " request failed: " + String(e));
+      throw "Request failed. Check your connection.";
+    }
+    const status = result.resp.status;
+    if (status === 401) {
+      throw "OpenCode key was rejected. Log into OpenCode again.";
+    }
+    if (status < 200 || status >= 300) {
+      ctx.host.log.error(path + " api returned: " + status);
+      throw "Request failed (HTTP " + status + "). Try again later.";
+    }
+    return result.json;
+  }
+
   // The workspace-wide spend policy first: per-model policies describe a slice, not the balance.
   function pickBudget(budgets) {
     for (const rule of budgets) {
@@ -135,38 +165,34 @@
       throw NOT_DETECTED;
     }
 
-    let result;
-    try {
-      const headers = { Authorization: "Bearer " + login.key, Accept: "application/json" };
-      if (login.orgID) headers["x-org-id"] = login.orgID;
-      result = ctx.util.requestJson({
-        method: "GET",
-        url: consoleBase(login.server) + BUDGETS_PATH,
-        headers: headers,
-        timeoutMs: 15000,
-      });
-    } catch (e) {
-      ctx.host.log.error("budgets request failed: " + String(e));
-      throw "Request failed. Check your connection.";
+    // Prepaid balance: what is left to spend. `availableMicroCents` counts pending holds, the
+    // plain balance is what the Console shows when it doesn't report availability.
+    const billing = getJson(ctx, login, BALANCE_PATH);
+    const available = billing && typeof billing === "object" ? number(billing.availableMicroCents) : null;
+    const balance = billing && typeof billing === "object" ? number(billing.balanceMicroCents) : null;
+    const left = available !== null ? available : balance;
+    if (left === null) {
+      ctx.host.log.error("billing response missing availableMicroCents");
+      throw PARSE_FAILED;
     }
 
-    const status = result.resp.status;
-    if (status === 401) {
-      throw "OpenCode key was rejected. Log into OpenCode again.";
-    }
-    if (status < 200 || status >= 300) {
-      ctx.host.log.error("budgets api returned: " + status);
-      throw "Request failed (HTTP " + status + "). Try again later.";
-    }
-
-    const budgets = result.json;
+    const budgets = getJson(ctx, login, BUDGETS_PATH);
     if (!Array.isArray(budgets)) {
       ctx.host.log.error("budgets response is not a list");
       throw PARSE_FAILED;
     }
+
+    const lines = [
+      ctx.line.text({
+        label: "Balance",
+        value: money(left / MICROCENTS),
+        color: left <= 0 ? "#ef4444" : undefined,
+      }),
+    ];
+
     const rule = pickBudget(budgets);
-    // No spend policy: no credits to spend on this workspace.
-    if (!rule) return { lines: [ctx.line.text({ label: "Left", value: NO_CREDITS })] };
+    // No spend policy: the balance is all there is to show.
+    if (!rule) return { lines: lines.concat([ctx.line.text({ label: "Left", value: NO_CREDITS })]) };
 
     const limit = number(rule.limitDollars);
     const spent = number(rule.spentDollars);
@@ -175,12 +201,11 @@
       throw PARSE_FAILED;
     }
 
-    const lines = [];
     if (limit > 0) {
       const resetsAt = typeof rule.resetsAt === "string" ? ctx.util.toIso(rule.resetsAt) : null;
       lines.push(
         ctx.line.progress({
-          label: "Credits",
+          label: "Budget",
           used: spent,
           limit: limit,
           format: { kind: "dollars" },

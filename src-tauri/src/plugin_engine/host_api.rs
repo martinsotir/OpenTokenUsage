@@ -4635,6 +4635,13 @@ mod tests {
     }
 
     #[test]
+    fn redact_body_preserves_opencode_billing_status_fields() {
+        // [opencode-credits] GET /api/billing/status: amounts and flags only, nothing identifying.
+        let body = r#"{"billingMode":"prepaid","mode":"pay-as-you-go","balanceMicroCents":"1250000000","creditLimitMicroCents":null,"availableMicroCents":"1250000000","canPurchaseCredits":true,"canEnableAutoRecharge":true}"#;
+        assert_eq!(redact_body(body), body);
+    }
+
+    #[test]
     fn redact_body_redacts_the_subscription_id_only_inside_subscription() {
         let body = r#"{"hasSubscription":true,"subscription":{"id":"sub_1abcdefghijklmnopq","status":"active"},"models":[{"id":"claude-opus-5-5"}]}"#;
         let redacted = redact_body(body);
