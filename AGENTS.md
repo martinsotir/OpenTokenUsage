@@ -13,6 +13,7 @@
 - Simplicity first: handle only important cases; no enterprise over-engineering/fallbacks
 - New functionality: small OR absolutely necessary
 - NEVER delete files, folders or other data unless explicilty approved or part of a plan
+- Examples, fixtures and docs use invented values. Never commit real account data: workspace/policy/rule/entry ids, balances, reset dates, e-mail addresses, local paths with a user name. Live values stay in the terminal, masked.
 - Before writing code, stricly follow the below research rules
 - User-facing text added/changed → translate it in all 11 languages (`src/locales/*.ts`, `src/locales/plugin-errors/*.ts`) in the same change, then `bun run locales:lock`. Never re-lock without translating.
 
@@ -29,6 +30,7 @@
 
 ## Before Creating Pull Request
 - Before creating a PR or pushing to main, ensure that `README.md` is updated with what plugins are supported.
+- Audit the diff for real account data (ids, balances, e-mail addresses, paths with a user name) and check the commit author identity (public repo: a `users.noreply.github.com` address).
 - On any plugin change/new plugin, audit plugin-exposed request/response fields against `src-tauri/src/plugin_engine/host_api.rs` redaction lists and add/update tests for gaps. Compare with existing plugins for patterns.
 - In `plugin.json`, set `brandColor` to the provider's real brand color.
 - Plugin SVG logos must use `currentColor` so icon theming works correctly.
@@ -41,6 +43,7 @@ Flag:
 - Plugin state kept in module variables: each probe runs in a fresh QuickJS runtime (keep it under `ctx.app.pluginDataDir`).
 - A label a plugin can show on the overview card that `plugin.json` doesn't declare with `scope: "overview"` (that card goes blank).
 - A new endpoint's identity fields (email, name, ids, card, checkout links) missing from `redact_body` in `src-tauri/src/plugin_engine/host_api.rs`, or without a test there. Any token, key, cookie or full response body written to a log.
+- Real account data anywhere in the change (ids, balances, e-mail addresses, paths) or in the commit metadata: examples are invented.
 - A plugin that sends a request, or throws an error `isNotSetUpError` doesn't know, when nothing of it is set up: first start would turn its card on for everyone. A rejected login reported as "not set up".
 - JS re-implementing what the host already does: 429 backoff, probe timeouts, one probe at a time.
 - User-facing text added or changed without all 11 languages (`src/locales/*.ts`, `src/locales/plugin-errors/*.ts`), or `en.lock.json` updated without the translations.
